@@ -1,0 +1,21 @@
+# /etc/hb-agent.conf —— 每台机独立配置，NODE_TOKEN 各不相同
+# 权限建议 chmod 600
+
+SENTINEL_URL=https://hb.example.com/hb
+NODE_ID=z4pro
+NODE_TOKEN=REPLACE_WITH_PER_NODE_TOKEN
+TIMEOUT=4
+# 如本地 IPv6 到 Cloudflare 偶发抖动，强制仅走 IPv4 上报
+CURL_FLAGS=-4
+
+# Docker 自动采集（auto=检测到 docker 即采集全部容器；off=关闭）
+DOCKER_MON=auto
+# 本地忽略列表（逗号分隔容器名，也可在 Web 控制台一键忽略）
+# DOCKER_IGNORE=temp-test,one-off-job
+
+# 健康检查：id|target|expect，多条用 ; 分隔
+#   http(s)://...      expect = HTTP 状态码（支持逗号分隔如 200,302）
+#   cmd:<命令>         expect = expect_zero（默认）或 expect_nonempty
+#   disk:</path>       expect = 使用率上限百分比
+#   tcp:host:port      expect = open
+CHECKS=trek|http://127.0.0.1:80/|200;beszel|http://127.0.0.1:8091/api/health|200;disk|disk:/|85

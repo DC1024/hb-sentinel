@@ -1,0 +1,17 @@
+# Real deployment config (contains your D1 database_id and custom domain)
+worker/wrangler.toml
+
+# Wrangler & Node local artifacts
+worker/.wrangler/
+worker/node_modules/
+node_modules/
+
+# Temporary files, generated SQL & plaintext tokens
+.tmp/
+*.tokens
+*.tokens.json
+hb-nodes.sql
+
+# OS junk
+.DS_Store
+Thumbs.db

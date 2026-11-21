@@ -1,0 +1,15 @@
+[Unit]
+Description=hb-agent heartbeat reporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HB_CONF=/etc/hb-agent.conf
+ExecStart=/usr/local/bin/hb-agent.sh
+# 上报本身失败不应记为失败（网络已断时本地无意义）
+SuccessExitStatus=0
+TimeoutStartSec=20
+
+[Install]
+WantedBy=multi-user.target

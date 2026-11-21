@@ -1,0 +1,13 @@
+#!/bin/sh
+# iStoreOS / OpenWrt WAN 状态钩子
+# 放到 /etc/hotplug.d/iface/99-hb-agent，WAN up/down 立刻上报一次
+# 目的：恢复时刻精度从「最多 60s」提升到「秒级」，并能区分「出口本身是否正常」
+
+[ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifdown" ] || exit 0
+[ "$INTERFACE" = "wan" ] || exit 0
+
+[ -x /usr/local/bin/hb-agent.sh ] || exit 0
+
+logger -t hb-agent "hotplug $ACTION on $INTERFACE, immediate report"
+(/usr/local/bin/hb-agent.sh >/dev/null 2>&1 &)
+exit 0

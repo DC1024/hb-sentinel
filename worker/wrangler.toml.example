@@ -1,0 +1,26 @@
+name = "hb-sentinel"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# 可选（国内网络强烈建议）：绑定托管在 Cloudflare 的自定义域名，避免 *.workers.dev 被阻断
+# routes = [
+#   { pattern = "hb.example.com", custom_domain = true }
+# ]
+
+# D1 绑定：先执行 `wrangler d1 create hb-sentinel`，把返回的 database_id 填进来
+[[d1_databases]]
+binding = "DB"
+database_name = "hb-sentinel"
+database_id = "REPLACE_WITH_D1_ID"
+
+# Cron：每分钟扫描失联节点；每日 01:00 UTC（= 09:00 CST）发送自检日报
+[triggers]
+crons = ["* * * * *", "0 1 * * *"]
+
+# 运行密钥通过 `wrangler secret put` 加密写入，切勿写进此文件：
+# - 控制台与状态页鉴权：STATUS_TOKEN（或 ADMIN_TOKEN）
+# - Webhook / 推送通道：WECOM_WEBHOOK / TG_BOT_TOKEN / TG_CHAT_ID / BARK_KEY / BARK_SERVER
+# - 邮箱 SMTP-TLS 通道（465/587）：SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / EMAIL_TO / EMAIL_FROM / EMAIL_ALWAYS
+
+[observability]
+enabled = true

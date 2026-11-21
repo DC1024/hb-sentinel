@@ -1,0 +1,13 @@
+[Unit]
+Description=hb-agent heartbeat timer (60s)
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=60s
+AccuracySec=5s
+# 错过一次就跳过，不补发——补发旧 ts 的心跳会污染哨兵侧判定
+Persistent=false
+Unit=hb-agent.service
+
+[Install]
+WantedBy=timers.target
