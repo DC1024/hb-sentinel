@@ -1123,12 +1123,19 @@ function renderAdminHtml() {
   .kpi{
     background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
     padding:14px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden;
+    transition:transform .12s ease,border-color .15s ease,box-shadow .15s ease;
   }
   .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--blue)}
   .kpi.kpi-green::before{background:var(--green)}
   .kpi.kpi-red::before{background:var(--red)}
   .kpi.kpi-amber::before{background:var(--amber)}
-  .kpi-label{font-size:12px;color:var(--text-3);margin-bottom:4px}
+  .kpi.kpi-clickable{cursor:pointer}
+  .kpi.kpi-clickable:hover{transform:translateY(-1px);border-color:#cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,.08)}
+  .kpi.kpi-red.kpi-has-issue{border-color:#fecaca;background:linear-gradient(180deg,#fff5f5,#fff)}
+  .kpi.kpi-red.kpi-has-issue:hover{border-color:#f87171}
+  .kpi-label{font-size:12px;color:var(--text-3);margin-bottom:4px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .kpi-hint{font-size:11px;color:var(--text-3);font-weight:500}
+  .kpi.kpi-has-issue .kpi-hint{color:var(--red);font-weight:600}
   .kpi-val{font-size:24px;font-weight:700;font-family:var(--mono);letter-spacing:-.02em}
   .kpi-sub{font-size:12px;color:var(--text-2);margin-top:4px;display:flex;gap:8px;flex-wrap:wrap}
 
@@ -1162,17 +1169,20 @@ function renderAdminHtml() {
   }
   .tab:hover{background:var(--slate-soft)}
   .tab.active{background:var(--blue-soft);color:var(--blue);border-color:#bfdbfe}
+  .tab.tab-issue-hot{color:var(--red);border-color:#fecaca;background:var(--red-soft);font-weight:600}
+  .tab.tab-issue-hot.active{background:var(--red);color:#fff;border-color:var(--red)}
 
   /* 节点卡片网格 */
   .node-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:14px}
   .node-card{
     background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
     padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;
-    transition:border-color .15s ease;
+    transition:border-color .15s ease,box-shadow .2s ease;
   }
   .node-card:hover{border-color:#bfdbfe}
   .node-card.is-down{border-color:#fecaca;background:linear-gradient(180deg,#fffafa,#fff)}
   .node-card.is-disabled{opacity:.7}
+  .node-card.node-highlight{border-color:var(--red);box-shadow:0 0 0 3px rgba(220,38,38,.18)}
   .node-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
   .node-name{font-size:15px;font-weight:600;margin:0}
   .node-id{font-family:var(--mono);font-size:11px;color:var(--text-3)}
@@ -1263,6 +1273,21 @@ function renderAdminHtml() {
     padding:10px 12px;border-radius:9px;background:var(--amber-soft);border:1px solid #fde68a;
     color:#92400e;font-size:12px;margin-bottom:12px;
   }
+  .issue-sec{margin-bottom:14px}
+  .issue-sec:last-child{margin-bottom:0}
+  .issue-sec-hd{font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+  .issue-item{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:9px 11px;border-radius:9px;border:1px solid #fecaca;background:var(--red-soft);
+    margin-bottom:7px;
+  }
+  .issue-item:last-child{margin-bottom:0}
+  .issue-item.is-warn{border-color:#fde68a;background:var(--amber-soft)}
+  .issue-main{min-width:0;flex:1}
+  .issue-title{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--text);word-break:break-all}
+  .issue-sub{font-size:11.5px;color:var(--text-2);margin-top:2px;word-break:break-all}
+  .issue-acts{display:flex;align-items:center;gap:5px;flex-shrink:0}
+  .issue-empty{text-align:center;padding:24px 12px;color:var(--green);font-weight:600;font-size:13.5px}
   .toast{
     position:fixed;right:20px;bottom:20px;z-index:60;
     background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;
@@ -1331,23 +1356,23 @@ function renderAdminHtml() {
   <main class="container">
     <!-- KPI -->
     <section class="kpi-grid">
-      <div class="kpi kpi-green">
-        <div class="kpi-label">在线节点 (UP)</div>
+      <div id="kpiUpCard" class="kpi kpi-green kpi-clickable" data-kf="UP" role="button" tabindex="0" title="点击筛选在线节点">
+        <div class="kpi-label"><span>在线节点 (UP)</span><span class="kpi-hint">筛选在线</span></div>
         <div class="kpi-val" id="kpiUp">- / -</div>
         <div class="kpi-sub" id="kpiEnabled">已启用: -</div>
       </div>
-      <div class="kpi kpi-red">
-        <div class="kpi-label">失联节点 (DOWN)</div>
+      <div id="kpiRedCard" class="kpi kpi-red kpi-clickable" role="button" tabindex="0" title="点击查看全部失联节点、服务检查与容器异常明细">
+        <div class="kpi-label"><span>失联节点 (DOWN)</span><span class="kpi-hint" id="kpiRedHint">点击排查</span></div>
         <div class="kpi-val" id="kpiDown">-</div>
         <div class="kpi-sub" id="kpiChecksFail">子检查失败项: -</div>
       </div>
-      <div class="kpi kpi-amber">
-        <div class="kpi-label">维护窗口 (MAINT)</div>
+      <div id="kpiMaintCard" class="kpi kpi-amber kpi-clickable" data-kf="MAINT" role="button" tabindex="0" title="点击筛选维护中节点">
+        <div class="kpi-label"><span>维护窗口 (MAINT)</span><span class="kpi-hint">筛选维护</span></div>
         <div class="kpi-val" id="kpiMaint">-</div>
         <div class="kpi-sub" id="kpiPending">待首次上报: -</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">告警冗余通道</div>
+        <div class="kpi-label"><span>告警冗余通道</span></div>
         <div class="kpi-val" id="kpiChan">- / 4</div>
         <div class="kpi-sub">企微 → Telegram → Bark → 邮件</div>
       </div>
@@ -1383,6 +1408,7 @@ function renderAdminHtml() {
         <div class="toolbar">
           <div class="tabs" id="filterTabs">
             <button class="tab active" data-f="ALL">全部</button>
+            <button class="tab" data-f="ISSUE" id="tabIssue">仅看异常</button>
             <button class="tab" data-f="UP">在线</button>
             <button class="tab" data-f="DOWN">失联</button>
             <button class="tab" data-f="MAINT">维护中</button>
@@ -1436,7 +1462,7 @@ function renderAdminHtml() {
 <script>
 const LS_KEY = 'hb_sentinel_admin_token';
 let token = localStorage.getItem(LS_KEY) || sessionStorage.getItem(LS_KEY) || '';
-let state = { data: null, filter: 'ALL', evFilter: 'ALL', auto: true, fetchedAt: 0, expandedCt: new Set(), collapsedCt: new Set() };
+let state = { data: null, filter: 'ALL', evFilter: 'ALL', auto: true, fetchedAt: 0, expandedCt: new Set(), collapsedCt: new Set(), ctOnlyIssue: new Set(), ctShowAll: new Set(), issueModalOpen: false };
 let timerRefresh = null;
 let timerTick = null;
 
@@ -1448,6 +1474,26 @@ const fmtDur = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return (h ? h + 'h' : '') + (h || m ? m + 'm' : '') + r + 's';
 };
+const isChkIssue = (c) => !c.ok || c.state === 'FAIL';
+const isCtIssue = (c) => !c.ignored && (c.alert_state === 'FAIL' || (c.baseline && c.fails > 0));
+const hasNodeIssue = (n) => n.status === 'DOWN' || (n.checks || []).some(isChkIssue) || (Array.isArray(n.containers) && n.containers.some(isCtIssue));
+
+function collectIssues() {
+  const nodes = (state.data && state.data.nodes) || [];
+  const downNodes = [];
+  const issueChecks = [];
+  const issueContainers = [];
+  for (const n of nodes) {
+    if (n.status === 'DOWN') downNodes.push(n);
+    for (const c of (n.checks || [])) {
+      if (isChkIssue(c)) issueChecks.push({ node: n, check: c });
+    }
+    for (const ct of (n.containers || [])) {
+      if (isCtIssue(ct)) issueContainers.push({ node: n, container: ct });
+    }
+  }
+  return { downNodes, issueChecks, issueContainers };
+}
 
 let toastTimer = null;
 function showToast(msg, kind = 'ok') {
@@ -1500,6 +1546,9 @@ async function loadData(silent = false) {
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     renderAll();
+    if (state.issueModalOpen && !$('modalBg').classList.contains('hidden')) {
+      openIssueModal();
+    }
   } catch (e) {
     if (!silent && e.message !== 'unauthorized') showToast(e.message, 'err');
   }
@@ -1521,6 +1570,17 @@ function renderAll() {
   $('kpiMaint').textContent = s.maint;
   $('kpiPending').textContent = '待首次上报: ' + s.pending;
 
+  const issues = collectIssues();
+  const issueCount = issues.downNodes.length + issues.issueChecks.length + issues.issueContainers.length;
+  const issueNodesCount = d.nodes.filter(hasNodeIssue).length;
+  $('kpiRedCard').classList.toggle('kpi-has-issue', issueCount > 0);
+  $('kpiRedHint').textContent = issueCount > 0 ? ('查看 ' + issueCount + ' 项异常 →') : '点击排查';
+  const tabIssue = $('tabIssue');
+  if (tabIssue) {
+    tabIssue.textContent = issueNodesCount > 0 ? ('仅看异常 (' + issueNodesCount + ')') : '仅看异常';
+    tabIssue.classList.toggle('tab-issue-hot', issueNodesCount > 0);
+  }
+
   const chCount = (d.channels.wecom ? 1 : 0) + (d.channels.telegram ? 1 : 0) + (d.channels.bark ? 1 : 0) + (d.channels.email ? 1 : 0);
   $('kpiChan').textContent = chCount + ' / 4';
 
@@ -1540,11 +1600,18 @@ function renderAll() {
 }
 
 function renderNodes(elapsed) {
-  const nodes = state.data.nodes.filter((n) => state.filter === 'ALL' || n.status === state.filter);
-  $('nodeCountTxt').textContent = '显示 ' + nodes.length + ' / ' + state.data.nodes.length + ' 个节点';
+  const nodes = state.data.nodes.filter((n) => {
+    if (state.filter === 'ALL') return true;
+    if (state.filter === 'ISSUE') return hasNodeIssue(n);
+    return n.status === state.filter;
+  });
+  $('nodeCountTxt').textContent = state.filter === 'ISSUE'
+    ? ('异常筛选：' + nodes.length + ' / ' + state.data.nodes.length + ' 个节点')
+    : ('显示 ' + nodes.length + ' / ' + state.data.nodes.length + ' 个节点');
 
   if (!nodes.length) {
-    $('nodeGrid').innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--text-3);font-size:13px">当前筛选下暂无节点</div>';
+    const emptyMsg = state.filter === 'ISSUE' ? '太棒了，当前没有失联节点、失败检查或异常容器' : '当前筛选下暂无节点';
+    $('nodeGrid').innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--text-3);font-size:13px">' + emptyMsg + '</div>';
     return;
   }
 
@@ -1564,13 +1631,15 @@ function renderNodes(elapsed) {
     if (cts.length) {
       const ctRun = cts.filter((c) => c.state === 'running' && c.health !== 'unhealthy').length;
       const ctBase = cts.filter((c) => c.baseline && !c.ignored).length;
-      const ctFail = cts.filter((c) => !c.ignored && (c.alert_state === 'FAIL' || (c.baseline && c.fails > 0))).length;
+      const ctFail = cts.filter(isCtIssue).length;
       const ctIg = cts.filter((c) => c.ignored).length;
+      const onlyIssueCt = ctFail > 0 && cts.length > ctFail && (state.filter === 'ISSUE' ? !state.ctShowAll.has(n.id) : state.ctOnlyIssue.has(n.id));
+      const shownCts = onlyIssueCt ? cts.filter(isCtIssue) : cts;
       const autoOpen = ctFail > 0 && !state.collapsedCt.has(n.id);
       const isOpen = state.expandedCt.has(n.id) || autoOpen;
 
       const listHtml = isOpen
-        ? '<div class="docker-list">' + cts.map((c) => {
+        ? '<div class="docker-list">' + shownCts.map((c) => {
             const isFailing = !c.ignored && c.alert_state === 'FAIL';
             const isWarn = !c.ignored && !isFailing && c.baseline && c.fails > 0;
             const rowCls = isFailing ? 'ct-fail' : (isWarn ? 'ct-warn' : '');
@@ -1621,7 +1690,10 @@ function renderNodes(elapsed) {
             (ctFail > 0 ? '<span class="ct-tag t-fail">异常 ' + ctFail + '</span>' : '') +
             (ctIg > 0 ? '<span class="ct-tag">忽略 ' + ctIg + '</span>' : '') +
           '</div>' +
-          '<button class="ct-btn" data-cact="toggle-ct" data-id="' + escHtml(n.id) + '">' + (isOpen ? '收起' : '容器清单 (' + cts.length + ')') + '</button>' +
+          '<div style="display:flex;align-items:center;gap:5px">' +
+            (ctFail > 0 && cts.length > ctFail ? '<button class="ct-btn" data-cact="toggle-issue-ct" data-id="' + escHtml(n.id) + '">' + (onlyIssueCt ? ('显示全部 (' + cts.length + ')') : ('只看异常 (' + ctFail + ')')) + '</button>' : '') +
+            '<button class="ct-btn" data-cact="toggle-ct" data-id="' + escHtml(n.id) + '">' + (isOpen ? '收起' : '容器清单 (' + cts.length + ')') + '</button>' +
+          '</div>' +
         '</div>' +
         listHtml +
       '</div>';
@@ -1632,7 +1704,7 @@ function renderNodes(elapsed) {
       : '<button class="btn btn-sm" data-act="maint" data-id="' + escHtml(n.id) + '" data-min="30">维护 30m</button>' +
         '<button class="btn btn-sm" data-act="maint" data-id="' + escHtml(n.id) + '" data-min="120">2h</button>';
 
-    return '<article class="node-card ' + (n.status === 'DOWN' ? 'is-down' : '') + (n.status === 'DISABLED' ? ' is-disabled' : '') + '">' +
+    return '<article class="node-card ' + (n.status === 'DOWN' ? 'is-down' : '') + (n.status === 'DISABLED' ? ' is-disabled' : '') + '" data-node-id="' + escHtml(n.id) + '">' +
       '<div class="node-hd">' +
         '<div><h3 class="node-name">' + escHtml(n.label) + '</h3><div class="node-id">' + escHtml(n.id) + ' · 阈值 ' + n.threshold_s + 's · ' + escHtml(n.token_hint) + '</div></div>' +
         '<span class="badge b-' + escHtml(n.status) + '">' + escHtml(n.status) + '</span>' +
@@ -1694,7 +1766,8 @@ function renderEvents() {
   ).join('');
 }
 
-function openModal(title, bodyHtml, footButtons) {
+function openModal(title, bodyHtml, footButtons, isIssue = false) {
+  state.issueModalOpen = !!isIssue;
   $('modalTitle').textContent = title;
   $('modalBody').innerHTML = bodyHtml;
   const foot = $('modalFoot');
@@ -1710,7 +1783,118 @@ function openModal(title, bodyHtml, footButtons) {
 }
 
 function closeModal() {
+  state.issueModalOpen = false;
   $('modalBg').classList.add('hidden');
+}
+
+function setNodeFilter(f, scrollToGrid = false) {
+  state.filter = f;
+  document.querySelectorAll('#filterTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.f === f));
+  renderAll();
+  if (scrollToGrid) {
+    const el = $('filterTabs');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function focusNode(nodeId) {
+  closeModal();
+  const n = (state.data && state.data.nodes || []).find((x) => x.id === nodeId);
+  if (n && state.filter !== 'ALL' && !(state.filter === 'ISSUE' ? hasNodeIssue(n) : n.status === state.filter)) {
+    state.filter = 'ALL';
+    document.querySelectorAll('#filterTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.f === 'ALL'));
+  }
+  state.expandedCt.add(nodeId);
+  state.collapsedCt.delete(nodeId);
+  renderAll();
+  const card = document.querySelector('.node-card[data-node-id="' + CSS.escape(nodeId) + '"]');
+  if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('node-highlight');
+    setTimeout(() => card.classList.remove('node-highlight'), 2200);
+  }
+}
+
+function openIssueModal() {
+  if (!state.data) return;
+  const { downNodes, issueChecks, issueContainers } = collectIssues();
+  const total = downNodes.length + issueChecks.length + issueContainers.length;
+  const issueNodesCount = state.data.nodes.filter(hasNodeIssue).length;
+  const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - state.fetchedAt);
+
+  let body = '';
+  if (!total) {
+    body = '<div class="issue-empty">✓ 当前所有节点、服务检查与基线容器均运行正常，暂无异常项</div>';
+  } else {
+    if (downNodes.length) {
+      body += '<div class="issue-sec"><div class="issue-sec-hd">失联节点 (' + downNodes.length + ')</div>' +
+        downNodes.map((n) => {
+          const liveSilent = n.silent_s >= 0 ? n.silent_s + elapsed : -1;
+          return '<div class="issue-item">' +
+            '<div class="issue-main">' +
+              '<div class="issue-title">' + escHtml(n.label) + ' (' + escHtml(n.id) + ')</div>' +
+              '<div class="issue-sub">最后心跳: ' + escHtml(n.last_seen_human) + (liveSilent >= 0 ? ' · 已静默 ' + fmtDur(liveSilent) : '') + '</div>' +
+            '</div>' +
+            '<div class="issue-acts"><button class="btn btn-sm" data-iact="focus" data-id="' + escHtml(n.id) + '">定位节点</button></div>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }
+    if (issueChecks.length) {
+      body += '<div class="issue-sec"><div class="issue-sec-hd">子服务检查异常 (' + issueChecks.length + ')</div>' +
+        issueChecks.map(({ node, check }) => {
+          const isWarn = check.state !== 'FAIL';
+          return '<div class="issue-item ' + (isWarn ? 'is-warn' : '') + '">' +
+            '<div class="issue-main">' +
+              '<div class="issue-title">' + escHtml(node.label) + ' · ' + escHtml(check.id) + '</div>' +
+              '<div class="issue-sub">状态: ' + escHtml(check.state) + ' (' + check.fails + '/3) · 响应码: ' + escHtml(check.code || '-') + '</div>' +
+            '</div>' +
+            '<div class="issue-acts"><button class="btn btn-sm" data-iact="focus" data-id="' + escHtml(node.id) + '">定位节点</button></div>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }
+    if (issueContainers.length) {
+      body += '<div class="issue-sec"><div class="issue-sec-hd">Docker 容器异常 (' + issueContainers.length + ')</div>' +
+        issueContainers.map(({ node, container: c }) => {
+          const isWarn = c.alert_state !== 'FAIL';
+          const reason = c.health === 'unhealthy' ? 'unhealthy' : (c.state || 'stopped');
+          const subTxt = c.gone && c.state !== 'missing'
+            ? ((c.status || c.state || '-') + ' · 宿主机已移除')
+            : (c.status || c.state || '-');
+          let acts = '';
+          if (!c.agent_ignored) {
+            acts += '<button class="ct-btn" data-iact="ignore" data-id="' + escHtml(node.id) + '" data-ct="' + escHtml(c.name) + '">忽略</button>';
+          }
+          if (c.state === 'missing' || c.gone) {
+            acts += '<button class="ct-btn" data-iact="cdel" data-id="' + escHtml(node.id) + '" data-ct="' + escHtml(c.name) + '">移除</button>';
+          }
+          acts += '<button class="btn btn-sm" data-iact="focus" data-id="' + escHtml(node.id) + '">定位</button>';
+          return '<div class="issue-item ' + (isWarn ? 'is-warn' : '') + '">' +
+            '<div class="issue-main">' +
+              '<div class="issue-title">' + escHtml(node.label) + ' / ' + escHtml(c.name) + '</div>' +
+              '<div class="issue-sub">' + escHtml(reason) + ' · ' + c.fails + '/3 · ' + escHtml(subTxt) + '</div>' +
+            '</div>' +
+            '<div class="issue-acts">' + acts + '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }
+  }
+
+  const btns = [];
+  if (issueNodesCount > 0) {
+    btns.push({
+      text: '在节点列表中筛选异常 (' + issueNodesCount + ')',
+      cls: 'btn btn-primary',
+      onClick: () => {
+        closeModal();
+        setNodeFilter('ISSUE', true);
+      },
+    });
+  }
+  btns.push({ text: '关闭', cls: issueNodesCount > 0 ? 'btn' : 'btn btn-primary', onClick: closeModal });
+  openModal('异常明细排查' + (total ? ' · 共 ' + total + ' 项' : ''), body, btns, true);
 }
 
 function buildConfText(nodeId, tok) {
@@ -1926,18 +2110,56 @@ async function containerAction(nodeId, name, action) {
   }
 }
 
+$('kpiRedCard').addEventListener('click', openIssueModal);
+$('kpiRedCard').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIssueModal(); }
+});
+for (const cid of ['kpiUpCard', 'kpiMaintCard']) {
+  const el = $(cid);
+  const trigger = () => {
+    const f = el.dataset.kf;
+    setNodeFilter(state.filter === f ? 'ALL' : f, true);
+  };
+  el.addEventListener('click', trigger);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger(); }
+  });
+}
+
+$('modalBody').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-iact]');
+  if (!btn) return;
+  const { iact, id, ct } = btn.dataset;
+  if (iact === 'focus') focusNode(id);
+  else if (iact === 'ignore' || iact === 'cdel') containerAction(id, ct, iact);
+});
+
 $('nodeGrid').addEventListener('click', (e) => {
   const cbtn = e.target.closest('button[data-cact]');
   if (cbtn) {
     const { cact, id, ct } = cbtn.dataset;
     if (cact === 'toggle-ct') {
-      if (state.expandedCt.has(id)) {
+      const n = state.data && state.data.nodes.find((x) => x.id === id);
+      const ctFail = n && Array.isArray(n.containers) ? n.containers.filter(isCtIssue).length : 0;
+      const isOpen = state.expandedCt.has(id) || (ctFail > 0 && !state.collapsedCt.has(id));
+      if (isOpen) {
         state.expandedCt.delete(id);
         state.collapsedCt.add(id);
       } else {
         state.expandedCt.add(id);
         state.collapsedCt.delete(id);
       }
+      renderAll();
+    } else if (cact === 'toggle-issue-ct') {
+      if (state.filter === 'ISSUE') {
+        if (state.ctShowAll.has(id)) state.ctShowAll.delete(id);
+        else state.ctShowAll.add(id);
+      } else {
+        if (state.ctOnlyIssue.has(id)) state.ctOnlyIssue.delete(id);
+        else state.ctOnlyIssue.add(id);
+      }
+      state.expandedCt.add(id);
+      state.collapsedCt.delete(id);
       renderAll();
     } else {
       containerAction(id, ct, cact);
@@ -1955,9 +2177,7 @@ $('nodeGrid').addEventListener('click', (e) => {
 $('filterTabs').addEventListener('click', (e) => {
   const btn = e.target.closest('.tab');
   if (!btn) return;
-  state.filter = btn.dataset.f;
-  document.querySelectorAll('#filterTabs .tab').forEach((t) => t.classList.toggle('active', t === btn));
-  renderAll();
+  setNodeFilter(btn.dataset.f);
 });
 
 $('evTabs').addEventListener('click', (e) => {

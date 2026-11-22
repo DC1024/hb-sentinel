@@ -625,6 +625,21 @@ const ovGone = await r.json();
 const wb = ovGone.nodes.find((n) => n.id === 'arch').containers.find((c) => c.name === 'worker-b');
 pass(sent.length === 0 && wb && wb.gone === true, '已忽略容器从宿主机删除后不告警且标记 gone=true 支持清理');
 
+// 控制台前端：异常排查弹窗、异常筛选 Tab 与容器仅看异常按钮存在且内嵌 JS 语法无误
+const scriptMatch = adminHtml.match(/<script>([\s\S]*?)<\/script>/);
+let inlineJsOk = false;
+if (scriptMatch) {
+  try { new Function(scriptMatch[1]); inlineJsOk = true; } catch (e) { console.error('inline js syntax error:', e); }
+}
+pass(
+  adminHtml.includes('id="kpiRedCard"') &&
+  adminHtml.includes('data-f="ISSUE"') &&
+  adminHtml.includes('openIssueModal') &&
+  adminHtml.includes('toggle-issue-ct') &&
+  inlineJsOk,
+  '管理控制台含异常 KPI 排查入口与 ISSUE 筛选且内嵌 JS 语法合法'
+);
+
 console.log(`\n断言汇总: ${passed} PASS, ${failCount} FAIL`);
 console.log('事件流水抽样:', events.slice(0, 3));
 if (failCount > 0) process.exit(1);
