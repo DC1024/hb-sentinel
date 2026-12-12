@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Worker E2E, Schema & Preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check JS syntax
+        run: node --check worker/src/index.js test/e2e.mjs test/preview.mjs
+
+      - name: Run E2E tests
+        run: node test/e2e.mjs
+
+      - name: Validate D1 schema with SQLite
+        run: |
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends sqlite3
+          fi
+          sqlite3 :memory: ".read worker/schema.sql" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;" > /tmp/tables.txt
+          cat /tmp/tables.txt
+          for t in nodes node_state check_state container_state events; do
+            grep -qx "$t" /tmp/tables.txt || { echo "Missing table: $t"; exit 1; }
+          done
+
+      - name: Preview server smoke test
+        run: |
+          node test/preview.mjs &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18100/ >/dev/null; then
+              echo "Preview server responded HTTP 200"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Preview server failed to start within 10s"
+          exit 1
+
+  shell-lint:
+    name: Shell Syntax & ShellCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check POSIX sh syntax
+        run: sh -n register-nodes.sh agent/hb-agent.sh agent/hotplug-99-hb-agent
+
+      - name: Run ShellCheck (errors)
+        run: shellcheck --severity=error register-nodes.sh agent/hb-agent.sh agent/hotplug-99-hb-agent
+
+      - name: Run ShellCheck (advisory warnings)
+        run: shellcheck --severity=warning register-nodes.sh agent/hb-agent.sh agent/hotplug-99-hb-agent || true
