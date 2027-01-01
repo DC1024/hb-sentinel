@@ -88,6 +88,10 @@ const db = {
     ['nas-main\u0000navidrome', { baseline: 1, ignored: 0, last_state: 'exited', last_health: '', last_status: 'Exited (137) 2 minutes ago', alert_state: 'FAIL', since: ts - 180, fails: 3, last_seen: ts - 22 }],
     ['nas-main\u0000one-off-test', { baseline: 1, ignored: 1, last_state: 'exited', last_health: '', last_status: 'Exited (0) 3 days ago', alert_state: 'OK', since: ts - 3600, fails: 0, last_seen: ts - 22 }],
   ]),
+  // 预置一个关闭态，便于在预览台同时看到开/关两种开关样式
+  settings: new Map([
+    ['daily_report', { key: 'daily_report', value: '0', updated_at: ts - 3600 }],
+  ]),
   events: [
     { id: 1, ts: ts - 43200, node_id: '', kind: 'DAILY', channel: 'email', ok: 1, detail: '' },
     { id: 2, ts: ts - 3600, node_id: 'nas-main', kind: 'RECOVER', channel: 'wecom', ok: 1, detail: '' },
@@ -162,11 +166,16 @@ function stmt(sql) {
       if (s.startsWith('SELECT id,ts,node_id,kind,channel,ok,detail FROM events')) {
         return { results: db.events.slice().reverse().slice(0, 60) };
       }
+      if (s.startsWith('SELECT key,value FROM settings')) {
+        return { results: Array.from(db.settings.values()).map((x) => ({ ...x })) };
+      }
       return { results: [] };
     },
     async run() {
       if (s.startsWith('INSERT INTO events')) {
         db.events.push({ id: db.events.length + 1, ts: args[0], node_id: args[1], kind: args[2], channel: args[3], ok: args[4], detail: args[5] || '' });
+      } else if (s.startsWith('INSERT INTO settings')) {
+        db.settings.set(args[0], { key: args[0], value: args[1], updated_at: args[2] });
       } else if (s.startsWith('INSERT INTO nodes')) {
         db.nodes.set(args[0], { id: args[0], label: args[1], token: args[2], threshold_s: args[3], enabled: args[4] });
       } else if (s.startsWith('UPDATE nodes SET label=?')) {

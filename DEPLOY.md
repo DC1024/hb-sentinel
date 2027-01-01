@@ -41,7 +41,7 @@ npx wrangler d1 create hb-sentinel
 npx wrangler d1 execute hb-sentinel --remote --file=./schema.sql
 ```
 
-预期包含 `nodes`、`node_state`、`check_state`、`container_state`、`events` 共 5 张表及时间索引。
+预期包含 `nodes`、`node_state`、`check_state`、`container_state`、`events`、`settings` 共 6 张表及时间索引。`settings` 表用于存放控制台「巡检与通知策略」开关（`daily_report` / `auto_sweep`），无记录时默认全部开启；已有部署重复执行本语句即可完成升级，无需插入初始行。
 
 ---
 

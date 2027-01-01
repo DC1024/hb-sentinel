@@ -14,6 +14,7 @@ database_name = "hb-sentinel"
 database_id = "REPLACE_WITH_D1_ID"
 
 # Cron：每分钟扫描失联节点；每日 01:00 UTC（= 09:00 CST）发送自检日报
+# 两个 Cron 是否实际执行由控制台「巡检与通知策略」开关控制，无需改动此处
 [triggers]
 crons = ["* * * * *", "0 1 * * *"]
 

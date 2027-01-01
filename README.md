@@ -19,7 +19,8 @@
   - 支持 Web 控制台一键「忽略 / 恢复 / 纳入 / 移除」及本地 `DOCKER_IGNORE`。
 - **服务/端口探活下沉**：支持 `http(s)://`（多状态码匹配如 `200,302`）、`tcp:host:port`（兼容 OpenWrt BusyBox 与无 `nc` 环境）、`disk:` 与 `cmd:`（如 PVE `qm status` / `pct status`）。
 - **多通道降级 + 免费直连发信**：支持 **企业微信 → Telegram → Bark → SMTP-TLS 邮箱（465/587）** 逐级降级。邮箱通道基于 Cloudflare 官方 `cloudflare:sockets` 纯 JS 实现，支持 QQ / 163 邮箱，无需 MailChannels 或第三方付费邮件 API；可选 `EMAIL_ALWAYS=1` 抄送留底。
-- **每日自检日报**：每天 09:00 CST 自动发送通道健康日报——**收不到日报 = 哨兵或通道异常**。
+- **每日自检日报（可关闭）**：每天 09:00 CST 自动发送通道健康日报——**收不到日报 = 哨兵或通道异常**。可在控制台「巡检与通知策略」中一键关闭。
+- **巡检策略可视化开关**：控制台可分别开关「每日自检日报」与「每分钟自动巡检」，配置持久化到 D1 `settings` 表，切换即时生效、无需重新部署；关闭自动巡检后仍保留「立即巡检」手动触发。
 - **单文件零构建控制台**：Worker 内置蓝白管理控制台，支持在线增删节点、生成 `/etc/hb-agent.conf`、开关维护窗口、展开管理 Docker 容器与测试各告警通道。
 
 ---
@@ -36,8 +37,9 @@
             ▼
   [Cloudflare Workers + D1]
    ├─ handleHeartbeat(): DB.batch() 批量更新，稳态零额外写
-   ├─ Cron (* * * * *): 扫描静默节点，单点/整网聚合判活
-   ├─ Cron (0 1 * * *): 发送每日自检日报
+   ├─ getSettings(): 读取 D1 settings 表，决定两个 Cron 是否执行
+   ├─ Cron (* * * * *): 扫描静默节点，单点/整网聚合判活（可关闭）
+   ├─ Cron (0 1 * * *): 发送每日自检日报（可关闭）
    └─ dispatch(): 企微 ──▶ Telegram ──▶ Bark ──▶ SMTP-TLS (465/587)
 ```
 
@@ -73,7 +75,7 @@
 hb-sentinel/
 ├── worker/
 │   ├── src/index.js            # Worker 主体 + 状态机 + SMTP 客户端 + Web 控制台
-│   ├── schema.sql              # D1 表结构（5 张表 + 索引）
+│   ├── schema.sql              # D1 表结构（6 张表 + 索引，含 settings 策略表）
 │   └── wrangler.toml.example   # Wrangler 配置模板
 ├── agent/
 │   ├── hb-agent.sh             # POSIX sh 客户端（Debian / Arch / OpenWrt / NAS 通用）
@@ -136,6 +138,37 @@ sudo systemctl daemon-reload && sudo systemctl enable --now hb-agent.timer
 ```
 
 OpenWrt / iStoreOS 与群晖 / 极空间 NAS 的详细部署步骤见 [`DEPLOY.md`](./DEPLOY.md)。
+
+---
+
+## 巡检与通知策略开关
+
+控制台首屏「巡检与通知策略」面板提供两个独立开关，均**即时生效、无需重新部署**：
+
+| 开关 | 对应 Cron | 关闭后的行为 | 建议 |
+| :--- | :--- | :--- | :--- |
+| 每日自检日报（`daily_report`） | `0 1 * * *`（09:00 CST） | 不再发送日报，该次定时分支整体跳过；每分钟监控与故障告警不受影响 | 关闭后失去「收不到日报 = 哨兵异常」的自检手段 |
+| 每分钟自动巡检（`auto_sweep`） | `* * * * *` | 不再自动判活、不再推送失联/服务/容器告警；心跳仍持续写入 D1 | 仅在维护期短暂关闭，日常保持开启 |
+
+实现要点：Cron 定义仍保留在 `wrangler.toml`，由 `runSweep()` 在执行前读取 D1 `settings` 表决定是否运行。表为空时默认全部开启，因此升级已有部署只需补一次建表语句：
+
+```bash
+wrangler d1 execute hb-sentinel --remote --file=./schema.sql
+wrangler deploy
+```
+
+对应 API（均需 `Authorization: Bearer <STATUS_TOKEN>`）：
+
+```bash
+# 读取当前策略
+curl -H "Authorization: Bearer $TOKEN" https://hb.example.com/api/settings
+
+# 关闭每日自检日报
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"daily_report":false}' https://hb.example.com/api/settings
+```
+
+`/api/overview` 返回值中也包含 `settings` 字段，供控制台渲染开关状态；`POST /api/sweep`（「立即巡检」按钮）不受开关限制。
 
 ---
 

@@ -14,6 +14,7 @@ const db = {
   node_state: new Map(),
   check_state: new Map(),
   container_state: new Map(),
+  settings: new Map(),
   batchCalls: 0,
 };
 
@@ -107,11 +108,16 @@ function stmt(sql) {
       if (s.startsWith('SELECT id,ts,node_id,kind,channel,ok,detail FROM events')) {
         return { results: events.slice().reverse().slice(0, 60) };
       }
+      if (s.startsWith('SELECT key,value FROM settings')) {
+        return { results: Array.from(db.settings.values()).map((x) => ({ ...x })) };
+      }
       return { results: [] };
     },
     async run() {
       if (s.startsWith('INSERT INTO events')) {
         events.push({ id: events.length + 1, ts: args[0], node_id: args[1], kind: args[2], channel: args[3], ok: args[4], detail: args[5] || '' });
+      } else if (s.startsWith('INSERT INTO settings')) {
+        db.settings.set(args[0], { key: args[0], value: args[1], updated_at: args[2] });
       } else if (s.startsWith('INSERT INTO nodes')) {
         db.nodes.set(args[0], { id: args[0], label: args[1], token: args[2], threshold_s: args[3], enabled: args[4] });
       } else if (s.startsWith('UPDATE nodes SET label=?')) {
@@ -244,6 +250,11 @@ const sweep = async (cron = '* * * * *') => {
   const pending = [];
   await worker.scheduled({ cron }, env, { waitUntil: (p) => pending.push(p) });
   await Promise.all(pending);
+};
+const sweepResult = async (cron = '* * * * *') => {
+  const pending = [];
+  await worker.scheduled({ cron }, env, { waitUntil: (p) => pending.push(p) });
+  return (await Promise.all(pending))[0];
 };
 
 // ---------- 场景 1：首次上报 ----------
@@ -636,9 +647,58 @@ pass(
   adminHtml.includes('data-f="ISSUE"') &&
   adminHtml.includes('openIssueModal') &&
   adminHtml.includes('toggle-issue-ct') &&
+  adminHtml.includes('id="dailyReportSw"') &&
+  adminHtml.includes('id="autoSweepSw"') &&
+  adminHtml.includes('巡检与通知策略') &&
   inlineJsOk,
-  '管理控制台含异常 KPI 排查入口与 ISSUE 筛选且内嵌 JS 语法合法'
+  '管理控制台含异常排查入口、ISSUE 筛选与巡检策略开关且内嵌 JS 语法合法'
 );
+
+// ---------- 场景 18：巡检与通知策略开关 ----------
+r = await worker.fetch(new Request('https://x/api/settings', { headers: authH }), env);
+const st0 = await r.json();
+pass(r.status === 200 && st0.settings.daily_report === 1 && st0.settings.auto_sweep === 1, '默认策略：每日日报与自动巡检均开启（无记录回落）');
+
+r = await worker.fetch(new Request('https://x/api/overview', { headers: authH }), env);
+const ovSt = await r.json();
+pass(ovSt.settings && ovSt.settings.daily_report === 1 && ovSt.settings.auto_sweep === 1, '/api/overview 携带 settings 供控制台渲染开关');
+
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({ daily_report: false }) }), env);
+const st1 = await r.json();
+pass(r.status === 200 && st1.settings.daily_report === 0 && st1.settings.auto_sweep === 1, 'POST /api/settings 关闭日报且不影响其他项');
+
+clear();
+const dr0 = await sweepResult('0 1 * * *');
+pass(dr0.skipped === true && !sent.some((x) => /DAILY/.test(x.text)), '日报关闭后 09:00 cron 被跳过且不再发送自检日报');
+
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({ auto_sweep: false }) }), env);
+pass((await r.json()).settings.auto_sweep === 0, 'POST /api/settings 关闭每分钟自动巡检');
+clear();
+const as0 = await sweepResult('* * * * *');
+pass(as0.skipped === true && sent.length === 0, '自动巡检关闭后分钟 cron 被跳过且不产生告警');
+r = await worker.fetch(new Request('https://x/api/sweep', { method: 'POST', headers: authH }), env);
+const man = await r.json();
+pass(man.ok === true && !man.skipped, '关闭自动巡检后控制台「立即巡检」仍可用');
+
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({ daily_report: true }) }), env);
+pass((await r.json()).settings.daily_report === 1, 'POST /api/settings 可单独恢复日报');
+clear();
+const dr1 = await sweepResult('0 1 * * *');
+pass(!dr1.skipped && sent.filter((x) => /DAILY/.test(x.text)).length === 1, '自动巡检关闭但日报开启时 09:00 日报仍照常发送');
+
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({ daily_report: true, auto_sweep: true }) }), env);
+const st2 = await r.json();
+pass(st2.settings.daily_report === 1 && st2.settings.auto_sweep === 1, 'POST /api/settings 可一次性恢复多项设置');
+clear();
+await sweep('* * * * *');
+pass(!sent.some((x) => /DAILY/.test(x.text)), '恢复后分钟巡检正常执行且不误发日报');
+
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', body: JSON.stringify({ daily_report: false }) }), env);
+pass(r.status === 401, '/api/settings 无令牌 → 401');
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({ daily_report: 'yes' }) }), env);
+pass(r.status === 400, '/api/settings 非布尔值 → 400');
+r = await worker.fetch(new Request('https://x/api/settings', { method: 'POST', headers: authH, body: JSON.stringify({}) }), env);
+pass(r.status === 400, '/api/settings 空更新 → 400');
 
 console.log(`\n断言汇总: ${passed} PASS, ${failCount} FAIL`);
 console.log('事件流水抽样:', events.slice(0, 3));

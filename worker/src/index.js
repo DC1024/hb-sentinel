@@ -9,8 +9,9 @@
 //   POST /maint?node=<id>&minutes=<n> 维护窗口快捷接口
 //   /api/*                            控制台 REST API（Header: Authorization: Bearer <token>）
 // Cron：* * * * *（每分钟扫描）+ 0 1 * * *（每日 09:00 CST 自检日报）
+// 两者是否实际执行由 D1 settings 表控制，可在管理控制台「巡检与通知策略」中即时开关
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 const json = (o, s = 200) =>
   new Response(JSON.stringify(o), {
@@ -75,6 +76,23 @@ const requireAdmin = (request, env) => {
   if (!eq(provided, expected)) return json({ ok: false, error: 'unauthorized' }, 401);
   return null;
 };
+
+// ---------- 巡检策略设置（D1 settings 表，控制台可即时开关） ----------
+
+const SETTING_KEYS = ['daily_report', 'auto_sweep'];
+const DEFAULT_SETTINGS = { daily_report: 1, auto_sweep: 1 };
+
+// 表尚未迁移 / 查询失败时回落为「全部开启」，保证升级过程不中断既有巡检
+async function getSettings(env) {
+  const out = { ...DEFAULT_SETTINGS };
+  try {
+    const res = await env.DB.prepare('SELECT key,value FROM settings').all();
+    for (const row of (res.results || [])) {
+      if (SETTING_KEYS.includes(row.key)) out[row.key] = String(row.value) === '0' ? 0 : 1;
+    }
+  } catch (e) { /* keep defaults */ }
+  return out;
+}
 
 // ---------- 告警通道 ----------
 
@@ -556,6 +574,15 @@ async function handleHeartbeat(request, env) {
 // ---------- 定时扫描 ----------
 
 async function runSweep(env, cron) {
+  const settings = await getSettings(env);
+  const isMinuteCron = cron === '* * * * *';
+  const isDailyCron = cron === '0 1 * * *';
+
+  // cron 保留在 wrangler.toml 中，实际执行与否由控制台开关决定（无需重新部署）
+  if ((isMinuteCron && !settings.auto_sweep) || (isDailyCron && !settings.daily_report)) {
+    return { ts: now(), total: 0, alive: 0, newly_down: 0, skipped: true };
+  }
+
   const ts = now();
   const rows = await env.DB.prepare(
     `SELECT n.id, n.label, n.threshold_s, s.state, s.last_seen, s.maint_until
@@ -595,7 +622,7 @@ async function runSweep(env, cron) {
     }
   }
 
-  if (cron === '0 1 * * *') {
+  if (isDailyCron) {
     const since = ts - 86400;
     const ev = await env.DB.prepare(
       'SELECT COUNT(*) AS n FROM events WHERE ts >= ? AND kind LIKE ?'
@@ -704,12 +731,13 @@ async function handleMaint(request, env) {
 
 async function apiOverview(env) {
   const ts = now();
-  const [nodesRes, statesRes, checksRes, containersRes, eventsRes] = await Promise.all([
+  const [nodesRes, statesRes, checksRes, containersRes, eventsRes, settings] = await Promise.all([
     env.DB.prepare('SELECT id,label,token,threshold_s,enabled FROM nodes ORDER BY id').all(),
     env.DB.prepare('SELECT node_id,state,since,last_seen,seq,boot_id,payload,notified,maint_until FROM node_state').all(),
     env.DB.prepare('SELECT node_id,check_id,state,since,fails FROM check_state').all(),
     env.DB.prepare('SELECT node_id,name,baseline,ignored,last_state,last_health,last_status,alert_state,since,fails,last_seen FROM container_state').all(),
     env.DB.prepare('SELECT id,ts,node_id,kind,channel,ok,detail FROM events ORDER BY ts DESC, id DESC LIMIT 60').all(),
+    getSettings(env),
   ]);
 
   const stateMap = new Map();
@@ -865,6 +893,7 @@ async function apiOverview(env) {
     ts_human: fmt(ts),
     version: VERSION,
     summary,
+    settings,
     channels: {
       wecom: !!env.WECOM_WEBHOOK,
       telegram: !!(env.TG_BOT_TOKEN && env.TG_CHAT_ID),
@@ -1008,6 +1037,31 @@ async function apiTestAlert(request, env) {
     channel
   );
   return json({ ok: res.ok, channel: res.channel, requested: channel, detail: res.detail, ts });
+}
+
+async function apiUpdateSettings(request, env) {
+  let body;
+  try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+
+  const patch = {};
+  for (const key of SETTING_KEYS) {
+    if (body[key] === undefined) continue;
+    const v = body[key];
+    if (typeof v !== 'boolean' && v !== 0 && v !== 1 && v !== '0' && v !== '1') {
+      return json({ ok: false, error: `${key} 必须是布尔值` }, 400);
+    }
+    patch[key] = (v === false || v === 0 || v === '0') ? '0' : '1';
+  }
+  if (!Object.keys(patch).length) return json({ ok: false, error: '没有可更新的设置项' }, 400);
+
+  const ts = now();
+  await env.DB.batch(Object.entries(patch).map(([key, value]) =>
+    env.DB.prepare(
+      'INSERT INTO settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at'
+    ).bind(key, value, ts)
+  ));
+
+  return json({ ok: true, settings: await getSettings(env) });
 }
 
 // ---------- Web 管理控制台页面（单文件零外链 · 蓝白科技风） ----------
@@ -1160,6 +1214,30 @@ function renderAdminHtml() {
   .dot{width:7px;height:7px;border-radius:50%;display:inline-block}
   .dot-on{background:var(--green);box-shadow:0 0 0 3px rgba(5,150,105,.15)}
   .dot-off{background:#cbd5e1}
+
+  /* 巡检与通知策略开关 */
+  .policy-list{display:flex;flex-direction:column}
+  .policy-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 2px;border-bottom:1px solid var(--border)}
+  .policy-row:first-child{padding-top:2px}
+  .policy-row:last-child{border-bottom:none;padding-bottom:2px}
+  .policy-info{min-width:0}
+  .policy-name{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .policy-state{font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--green-soft);color:var(--green);border:1px solid #a7f3d0}
+  .policy-state.off{background:var(--slate-soft);color:var(--text-3);border-color:var(--border)}
+  .policy-desc{font-size:12px;color:var(--text-3);margin-top:4px;line-height:1.55}
+  .switch{
+    position:relative;flex-shrink:0;width:44px;height:24px;padding:0;border-radius:999px;
+    border:1px solid var(--blue);background:var(--blue);cursor:pointer;transition:background .18s ease,border-color .18s ease;
+  }
+  .switch:hover{background:var(--blue-2);border-color:var(--blue-2)}
+  .switch-knob{
+    position:absolute;top:2px;left:20px;width:18px;height:18px;border-radius:50%;
+    background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.25);transition:left .18s ease;
+  }
+  .switch[aria-checked="false"]{background:var(--border-strong);border-color:var(--border-strong)}
+  .switch[aria-checked="false"]:hover{background:var(--slate);border-color:var(--slate)}
+  .switch[aria-checked="false"] .switch-knob{left:2px}
+  .switch:disabled{opacity:.55;cursor:wait}
 
   .toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
   .tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -1378,6 +1456,32 @@ function renderAdminHtml() {
       </div>
     </section>
 
+    <!-- 巡检与通知策略 -->
+    <section class="panel">
+      <div class="panel-hd">
+        <h2 class="panel-title">巡检与通知策略</h2>
+        <span style="font-size:12px;color:var(--text-3)">开关即时生效，无需重新部署</span>
+      </div>
+      <div class="panel-bd">
+        <div class="policy-list" id="policyList">
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-name">每日自检日报 <span id="dailyReportState" class="policy-state">已开启</span></div>
+              <div class="policy-desc">每天 09:00 (CST) 发送通道健康日报并顺带巡检一次；「收不到日报 = 哨兵或通道异常」依赖此开关。关闭后不影响每分钟监控与故障告警。</div>
+            </div>
+            <button id="dailyReportSw" class="switch" role="switch" aria-checked="true" data-key="daily_report" aria-label="每日自检日报开关" title="开启 / 关闭每日自检日报"><span class="switch-knob"></span></button>
+          </div>
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-name">每分钟自动巡检 <span id="autoSweepState" class="policy-state">已开启</span></div>
+              <div class="policy-desc">自动判定节点失联、服务异常与容器异常并推送告警。关闭后仅保留控制台「立即巡检」手动触发，一般不建议关闭。</div>
+            </div>
+            <button id="autoSweepSw" class="switch" role="switch" aria-checked="true" data-key="auto_sweep" aria-label="每分钟自动巡检开关" title="开启 / 关闭每分钟自动巡检"><span class="switch-knob"></span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 告警通道测试 -->
     <section class="panel">
       <div class="panel-hd">
@@ -1554,6 +1658,21 @@ async function loadData(silent = false) {
   }
 }
 
+function renderSettings() {
+  const st = (state.data && state.data.settings) || { daily_report: 1, auto_sweep: 1 };
+  const map = [
+    ['daily_report', 'dailyReportSw', 'dailyReportState'],
+    ['auto_sweep', 'autoSweepSw', 'autoSweepState'],
+  ];
+  for (const [key, swId, tagId] of map) {
+    const on = !!st[key];
+    const sw = $(swId);
+    const tag = $(tagId);
+    if (sw) { sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.disabled = false; }
+    if (tag) { tag.textContent = on ? '已开启' : '已关闭'; tag.classList.toggle('off', !on); }
+  }
+}
+
 function renderAll() {
   const d = state.data;
   if (!d) return;
@@ -1595,6 +1714,7 @@ function renderAll() {
     escHtml(name) + ' · <strong>' + (on ? '已配置' : '未配置') + '</strong></span>'
   ).join('');
 
+  renderSettings();
   renderNodes(elapsed);
   renderEvents();
 }
@@ -2050,6 +2170,24 @@ async function testAlert(channel) {
   }
 }
 
+async function toggleSetting(key) {
+  const cur = (state.data && state.data.settings) || {};
+  const next = !cur[key];
+  const sw = document.querySelector('.switch[data-key="' + key + '"]');
+  if (sw) sw.disabled = true;
+  const name = key === 'daily_report' ? '每日自检日报' : '每分钟自动巡检';
+  try {
+    const payload = {};
+    payload[key] = next;
+    const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
+    showToast(name + (res.settings[key] ? ' 已开启' : ' 已关闭（立即生效）'));
+    await loadData(true);
+  } catch (e) {
+    showToast('切换失败：' + e.message, 'err');
+    renderSettings();
+  }
+}
+
 // 事件绑定（全部通过事件委托，避免内联转义问题）
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -2089,6 +2227,11 @@ $('autoBtn').addEventListener('click', () => {
 $('chanTestBtns').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-ch]');
   if (btn) testAlert(btn.dataset.ch);
+});
+
+$('policyList').addEventListener('click', (e) => {
+  const sw = e.target.closest('.switch[data-key]');
+  if (sw && !sw.disabled) toggleSetting(sw.dataset.key);
 });
 
 async function containerAction(nodeId, name, action) {
@@ -2233,6 +2376,8 @@ export default {
       if (denied) return denied;
 
       if (pathname === '/api/overview' && request.method === 'GET') return apiOverview(env);
+      if (pathname === '/api/settings' && request.method === 'GET') return json({ ok: true, settings: await getSettings(env) });
+      if (pathname === '/api/settings' && request.method === 'POST') return apiUpdateSettings(request, env);
       if (pathname === '/api/nodes' && request.method === 'POST') return apiCreateNode(request, env);
       if (pathname === '/api/test-alert' && request.method === 'POST') return apiTestAlert(request, env);
       if (pathname === '/api/sweep' && request.method === 'POST') return json({ ok: true, ...(await runSweep(env, 'manual')) });
